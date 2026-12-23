@@ -1,0 +1,14 @@
+node_modules/
+dist/
+build/
+.env
+.env.local
+.env.*.local
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.log
+coverage/
+.DS_Store
+Thumbs.db
