@@ -82,7 +82,7 @@ Create a local `.env` from `.env.example` in the repository root. The API, seed 
 | `LLM_PROVIDER` | AI search provider; currently `groq` |
 | `GROQ_API_KEY` | Required Groq key when `LLM_PROVIDER=groq` |
 | `GROQ_MODEL` | Groq model, default `openai/gpt-oss-20b` |
-| `VITE_API_BASE_URL` | Public API URL used by the web app |
+| `VITE_API_BASE_URL` | Optional HTTPS API origin when the API is hosted separately; blank uses same-origin routes |
 
 When the selected provider is not configured, Genie reports that configuration error rather than silently switching providers. The selected model only proposes search filters: it cannot override diet/allergen requirements, add cart items, preview orders, or place orders.
 When Groq is enabled, the food-search message text is sent to Groq for filter interpretation; the user profile is not included in that request.
@@ -92,7 +92,7 @@ When Groq is enabled, the food-search message text is sent to Groq for filter in
 1. In Neon, create a project and copy its **pooled** connection string. Put it in local `.env` as `DATABASE_URL=...`; use Neon’s TLS-enabled string. Do not paste it into chat or commit it.
 2. In Google Cloud Console, configure an OAuth **Web application** client and add your local site (`http://localhost:5173`) and deployed Vercel origin as authorized JavaScript origins. Put its client ID in both `GOOGLE_CLIENT_ID` and `VITE_GOOGLE_CLIENT_ID`. No Google client secret is needed for this browser ID-token flow.
 3. For fast search interpretation, create a Groq API key at https://console.groq.com/keys, put it in `GROQ_API_KEY`, and leave `LLM_PROVIDER=groq`. The default `openai/gpt-oss-20b` model is optimized for low-latency requests and supports JSON responses. Keep the key private; never use a `VITE_` variable for provider keys.
-4. For production, set `CORS_ORIGIN` to the exact Vercel origin and `VITE_API_BASE_URL` to the HTTPS Render API URL.
+4. For a single-origin Vercel deployment, set `CORS_ORIGIN` to the production site origin and leave `VITE_API_BASE_URL` unset. Set `VITE_API_BASE_URL` only when intentionally hosting the API on a different origin.
 
 The `.env.example` contains placeholders only. Do not share real connection strings, passwords, OAuth secrets, or API keys in chat.
 
@@ -190,7 +190,7 @@ Remote endpoint:
 http://localhost:3001/mcp
 ```
 
-The MCP server runs inside the Twiggy API service; it is not a separate download. In the signed-in web app, choose **Connect MCP** in the chat header (or **Connect assistant** in the sidebar). The panel shows the API’s `/mcp` endpoint and provides a copyable `mcpServers.twiggy` configuration containing your bearer token. For a deployed app, the copied endpoint uses `VITE_API_BASE_URL`, so configure it as the public HTTPS API origin.
+The MCP server runs inside the Twiggy API service; it is not a separate download. In the signed-in web app, choose **Connect MCP** in the chat header (or **Connect assistant** in the sidebar). The panel shows the absolute `/mcp` endpoint for the current deployment and provides a copyable `mcpServers.twiggy` configuration containing your bearer token. With the single-origin Vercel setup below, it uses the public HTTPS site origin. When using a separate API origin, set `VITE_API_BASE_URL` to that public HTTPS API origin at web build time.
 
 Paste that configuration into the remote MCP server settings of a client that supports Streamable HTTP, save, then reconnect. The exact settings screen or configuration-file location depends on the client and version. If the client accepts only local stdio servers, it cannot connect to this remote endpoint directly.
 
@@ -279,21 +279,28 @@ A real failure discovered during development was that dish-name searches such as
 
 ## Deployment
 
-### API on Render/Railway
+### Deploy the complete app to Vercel
 
-- Build: `pnpm install && pnpm --filter @twiggy/shared build && pnpm --filter @twiggy/api build`
-- Start: `pnpm --filter @twiggy/api start`
-- Set `PORT`, `CORS_ORIGIN`, and `DATABASE_URL`
-- Expose HTTPS MCP endpoint `/mcp`
+The repository includes a Vercel configuration that builds the Vite frontend as static assets and deploys the Express REST API and Streamable HTTP MCP server as Node functions in the same project. The frontend calls same-origin `/api/...` routes; `/mcp` is routed to the same API function. The Vite development server proxies these paths to the local API, so no localhost URL is baked into production.
 
-The API requires Neon/PostgreSQL. It creates/updates its schema and seeds the canonical JSON dataset on startup. Run `pnpm seed` against the configured Neon database to load the 120 restaurants, 3,000 dishes, and 40 intents and validate CSV parity.
+1. **Prepare Neon.** Create a Neon PostgreSQL project and copy its pooled connection string. In the repository root, put it in your ignored `.env` file as `DATABASE_URL=...`, with `DATABASE_SSL=verify-full`.
+2. **Seed the production database before deploying.** From the repository root run `pnpm install` and `pnpm seed` while that `.env` points to the Neon database. This loads and verifies the 120 restaurants, 3,000 dishes, and 40 intents. The API can then initialize in Vercel without needing to read the dataset files from a serverless bundle.
+3. **Import the GitHub repository into Vercel.** Keep the project **Root Directory** at the repository root. The checked-in `vercel.json` sets the install command, build command, static output directory, and `/mcp` rewrite; do not override these with `apps/web`.
+4. **Add Vercel environment variables** for Production (and Preview if you plan to use preview deployments):
+   - `DATABASE_URL`: Neon pooled PostgreSQL connection string.
+   - `DATABASE_SSL`: `verify-full`.
+   - `DATABASE_POOL_MAX`: `3` to limit connections per serverless instance.
+   - `GROQ_API_KEY`: private Groq key; never prefix it with `VITE_`.
+   - `LLM_PROVIDER`: `groq`.
+   - `GROQ_MODEL`: `openai/gpt-oss-20b` or a model available to your Groq account.
+   - `CORS_ORIGIN`: exact public site origin, e.g. `https://your-project.vercel.app` (include your custom domain if you use one).
+   - `GOOGLE_CLIENT_ID` and `VITE_GOOGLE_CLIENT_ID`: same Google Web client ID, if enabling Google sign-in.
+   - `AUTH_TOKEN_TTL_DAYS`: `7` (optional; this is the default).
+   - Leave `VITE_API_BASE_URL` unset for this single-origin deployment.
+5. **Deploy**, then test `https://your-domain/api/health`. Sign in and open **Connect MCP**; its copied endpoint should be `https://your-domain/mcp`. Use the copied configuration in an assistant that supports remote Streamable HTTP MCP. Create a group order and verify its share link starts with the deployed site’s HTTPS domain.
+6. **Configure Google sign-in** if enabled: add the final Vercel/custom domain to the OAuth client’s authorized JavaScript origins, then redeploy if you changed `VITE_GOOGLE_CLIENT_ID`.
 
-### Web on Vercel/Netlify
-
-- Root: `apps/web`
-- Build: `pnpm install && pnpm --filter @twiggy/web build`
-- Output: `apps/web/dist`
-- Set `VITE_API_BASE_URL=https://api.example.com`
+The Vercel functions are stateless between invocations; the app’s user, cart, order, and MCP authorization data is stored in Neon. The in-process order-status timers are suitable for this demo but are not durable scheduled jobs, and a long-lived SSE tracking request may be limited by the function duration. For production-grade delivery simulation, move lifecycle transitions to a durable scheduler/queue and use a managed realtime service.
 
 ## Limitations
 

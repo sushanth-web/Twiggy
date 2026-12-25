@@ -64,7 +64,7 @@ MCP: /mcp</code>
 </html>`);
 });
 
-app.all('/mcp', (req, res, next) => {
+app.all(['/mcp', '/api/mcp'], (req, res, next) => {
   void handleMcpRequest(req, res, next);
 });
 
@@ -96,8 +96,9 @@ app.use((error: unknown, _req: express.Request, res: express.Response, _next: ex
 });
 
 export { app };
+export default app;
 
-if (process.env.NODE_ENV !== 'test') {
+if (process.env.NODE_ENV !== 'test' && !process.env.VERCEL) {
   void databaseReady.then(() => {
     app.listen(port, () => {
       console.log(`Twiggy API listening on http://localhost:${port}`);

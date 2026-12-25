@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 
-const API = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:3001').replace(/\/$/, '');
+const API = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
+const MCP_ENDPOINT = new URL(`${API}/mcp`, window.location.origin).toString();
 const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID || '';
 
 declare global {
@@ -778,10 +779,8 @@ export default function App() {
       });
       const body = await response.json();
       if (!response.ok) throw new Error(body.error?.message || 'Could not create a group order.');
-      const shareUrl = new URL(window.location.href);
-      shareUrl.search = '';
+      const shareUrl = new URL('/', window.location.origin);
       shareUrl.searchParams.set('group', body.share_token);
-      shareUrl.hash = '';
       setGroupOrder(body);
       setGroupShareUrl(shareUrl.toString());
     } catch (createError) {
@@ -1034,7 +1033,7 @@ export default function App() {
     const configuration = {
       mcpServers: {
         twiggy: {
-          url: `${API}/mcp`,
+          url: MCP_ENDPOINT,
           headers: { Authorization: `Bearer ${token}` },
         },
       },
@@ -1048,7 +1047,7 @@ export default function App() {
 
   async function copyMcpEndpoint() {
     try {
-      await navigator.clipboard.writeText(`${API}/mcp`);
+      await navigator.clipboard.writeText(MCP_ENDPOINT);
     } catch {
       setError('Clipboard access is unavailable. Select and copy the endpoint shown in the setup panel.');
     }
@@ -1140,7 +1139,7 @@ export default function App() {
   const mcpConfigText = JSON.stringify({
     mcpServers: {
       twiggy: {
-        url: `${API}/mcp`,
+        url: MCP_ENDPOINT,
         headers: { Authorization: `Bearer ${token}` },
       },
     },
@@ -1528,7 +1527,7 @@ export default function App() {
             <h2 id="mcp-title">Connect your AI assistant</h2>
             <p>Use Twiggy from an MCP-compatible coding assistant. Your personal endpoint is ready; copy this configuration into the assistant’s MCP server settings.</p>
             <label className="mcp-endpoint-label">Streamable HTTP endpoint</label>
-            <div className="endpoint-copy"><code>{API}/mcp</code><button onClick={() => void copyMcpEndpoint()}>Copy URL</button></div>
+            <div className="endpoint-copy"><code>{MCP_ENDPOINT}</code><button onClick={() => void copyMcpEndpoint()}>Copy URL</button></div>
             <label className="mcp-endpoint-label" htmlFor="mcp-config">Connection configuration</label>
             <textarea id="mcp-config" readOnly value={mcpConfigText} onFocus={(event) => event.currentTarget.select()} />
             <button className="mcp-copy-button" onClick={() => void copyMcpConfig()}>Copy configuration</button>
