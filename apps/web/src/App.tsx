@@ -1109,6 +1109,14 @@ export default function App() {
     }
   }
 
+  async function copyMcpAuthorization() {
+    try {
+      await navigator.clipboard.writeText(`Bearer ${token}`);
+    } catch {
+      setError('Clipboard access is unavailable. Select and copy the authorization value shown in the setup panel.');
+    }
+  }
+
   async function openOrders() {
     setActiveView('orders');
     if (!token) return;
@@ -1635,6 +1643,18 @@ export default function App() {
             <p>Use Twiggy from an MCP-compatible coding assistant. Your personal endpoint is ready; copy this configuration into the assistant’s MCP server settings.</p>
             <label className="mcp-endpoint-label">Streamable HTTP endpoint</label>
             <div className="endpoint-copy"><code>{MCP_ENDPOINT}</code><button onClick={() => void copyMcpEndpoint()}>Copy URL</button></div>
+            <label className="mcp-endpoint-label" htmlFor="mcp-authorization">Authorization key (Bearer value)</label>
+            <div className="endpoint-copy">
+              <input
+                id="mcp-authorization"
+                type="text"
+                readOnly
+                value={`Bearer ${token}`}
+                onFocus={(event) => event.currentTarget.select()}
+                aria-label="MCP authorization header value"
+              />
+              <button onClick={() => void copyMcpAuthorization()}>Copy key</button>
+            </div>
             <label className="mcp-endpoint-label" htmlFor="mcp-config">Connection configuration</label>
             <textarea id="mcp-config" readOnly value={mcpConfigText} onFocus={(event) => event.currentTarget.select()} />
             <button className="mcp-copy-button" onClick={() => void copyMcpConfig()}>Copy configuration</button>
