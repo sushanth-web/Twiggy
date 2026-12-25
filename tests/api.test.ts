@@ -1,10 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import supertest from 'supertest';
+import '../apps/api/src/db.js';
 
 process.env.NODE_ENV = 'test';
 let request: ReturnType<typeof supertest>;
 
+if (!process.env.TEST_DATABASE_URL) {
+  test('API integration tests require TEST_DATABASE_URL to avoid the application database', { skip: true }, () => {});
+} else {
 test.before(async () => {
   const { app } = await import('../apps/api/src/index.js');
   request = supertest(app);
@@ -40,6 +44,68 @@ test('missing and invalid bearer tokens are rejected', async () => {
   assert.equal(missing.status, 401);
   const invalid = await request.get('/api/cart').set('Authorization', 'Bearer invalid-token');
   assert.equal(invalid.status, 401);
+});
+
+test('email signup and login create usable authenticated sessions', async () => {
+  const email = `test-${Date.now()}@example.com`;
+  const signup = await request.post('/api/auth/signup').send({
+    email,
+    password: 'safe-demo-password',
+    name: 'Test User',
+    city: 'Bengaluru',
+    diet: 'veg',
+    allergens: [],
+  });
+  assert.equal(signup.status, 201);
+
+  const login = await request.post('/api/auth/login').send({ email, password: 'safe-demo-password' });
+  assert.equal(login.status, 200);
+  const profile = await request.get('/api/profile').set('Authorization', `Bearer ${login.body.token}`);
+  assert.equal(profile.status, 200);
+  assert.equal(profile.body.email, email);
+
+  const logout = await request.post('/api/auth/logout').set('Authorization', `Bearer ${login.body.token}`);
+  assert.equal(logout.status, 204);
+  const revoked = await request.get('/api/profile').set('Authorization', `Bearer ${login.body.token}`);
+  assert.equal(revoked.status, 401);
+});
+
+test('diet preferences cannot be changed while the cart contains dishes', async () => {
+  const token = await createToken();
+  const headers = { Authorization: `Bearer ${token}` };
+  const restaurants = await request.get('/api/restaurants')
+    .query({ city: 'Bengaluru', open_only: 'true', limit: 10 })
+    .set(headers);
+  const restaurant = restaurants.body[0];
+  assert.ok(restaurant);
+  const menu = await request.get(`/api/restaurants/${restaurant.id}/menu`).set(headers);
+  const dish = menu.body[0];
+  assert.ok(dish);
+  const added = await request.post('/api/cart/items').set(headers).send({ dish_id: dish.id, quantity: 1 });
+  assert.equal(added.status, 200);
+
+  const rejected = await request.patch('/api/profile').set(headers).send({ diet: 'nonveg' });
+  assert.equal(rejected.status, 409);
+  assert.equal(rejected.body.error.code, 'CART_NOT_EMPTY');
+
+  const emptied = await request.delete(`/api/cart/items/${added.body.items[0].id}`).set(headers);
+  assert.equal(emptied.status, 200);
+  const updated = await request.patch('/api/profile').set(headers).send({ diet: 'nonveg' });
+  assert.equal(updated.status, 200);
+  assert.equal(updated.body.diet, 'nonveg');
+});
+
+test('Google sign-in reports missing server configuration', async () => {
+  const originalClientId = process.env.GOOGLE_CLIENT_ID;
+  delete process.env.GOOGLE_CLIENT_ID;
+  try {
+    const response = await request.post('/api/auth/google').send({ credential: 'not-a-real-credential' });
+    assert.equal(response.status, 503);
+    assert.equal(response.body.error.code, 'GOOGLE_AUTH_NOT_CONFIGURED');
+  } finally {
+    if (originalClientId === undefined) delete process.env.GOOGLE_CLIENT_ID;
+    else process.env.GOOGLE_CLIENT_ID = originalClientId;
+  }
 });
 
 test('menu filters violate neither diet nor allergens', async () => {
@@ -100,6 +166,123 @@ test('preview is server bound and reused confirmation is rejected', async () => 
   assert.equal(reused.body.error.code, 'CONFIRMATION_REUSED');
 });
 
+test('a web checkout preview is restored and confirmed by Genie chat', async () => {
+  const token = await createToken();
+  const headers = { Authorization: `Bearer ${token}` };
+  const menu = await request.get('/api/restaurants/R001/menu').set(headers);
+  const dish = menu.body.find((item: { price: number }) => item.price < 1500);
+  assert.ok(dish, 'test restaurant should have an affordable menu item');
+
+  const added = await request.post('/api/cart/items').set(headers).send({ dish_id: dish.id, quantity: 1 });
+  assert.equal(added.status, 200);
+  const preview = await request.post('/api/orders/preview').set(headers).send({ address: 'MG Road, Bengaluru' });
+  assert.equal(preview.status, 200);
+
+  const restored = await request.get('/api/orders/pending-preview').set(headers);
+  assert.equal(restored.status, 200);
+  assert.equal(restored.body.confirmation_id, preview.body.confirmation_id);
+
+  const confirmed = await request.post('/api/chat').set(headers).send({ message: 'confirm' });
+  assert.equal(confirmed.status, 200);
+  assert.equal(confirmed.body.order.id.length > 0, true);
+  assert.equal((await request.get('/api/orders/pending-preview').set(headers)).body, null);
+});
+
+test('restaurant listing intent returns restaurants instead of dish suggestions', async () => {
+  const token = await createToken();
+  const response = await request.post('/api/chat')
+    .set('Authorization', `Bearer ${token}`)
+    .send({ message: 'what restraunts are availble' });
+  assert.equal(response.status, 200);
+  assert.ok(response.body.restaurants.length > 0);
+  assert.ok(response.body.restaurants.every((restaurant: { is_open: boolean }) => restaurant.is_open));
+  assert.equal(response.body.recommendations.length, 0);
+});
+
+test('greetings do not trigger a random food search', async () => {
+  const token = await createToken();
+  const response = await request.post('/api/chat')
+    .set('Authorization', `Bearer ${token}`)
+    .send({ message: 'hi' });
+  assert.equal(response.status, 200);
+  assert.match(response.body.reply, /^Hi!/);
+  assert.deepEqual(response.body.restaurants, []);
+  assert.deepEqual(response.body.recommendations, []);
+});
+
+test('chat conversations persist independently and are isolated by user', async () => {
+  const token = await createToken();
+  const headers = { Authorization: `Bearer ${token}` };
+  const first = await request.post('/api/chat/conversations').set(headers).send({});
+  const second = await request.post('/api/chat/conversations').set(headers).send({});
+  assert.equal(first.status, 201);
+  assert.equal(second.status, 201);
+  assert.notEqual(first.body.id, second.body.id);
+
+  const sent = await request.post('/api/chat').set(headers).send({
+    message: 'hi',
+    conversation_id: first.body.id,
+  });
+  assert.equal(sent.status, 200);
+
+  const firstHistory = await request.get(`/api/chat/conversations/${first.body.id}`).set(headers);
+  const secondHistory = await request.get(`/api/chat/conversations/${second.body.id}`).set(headers);
+  assert.deepEqual(firstHistory.body.messages.map((message: { role: string }) => message.role), ['user', 'assistant']);
+  assert.deepEqual(secondHistory.body.messages, []);
+  const historyList = await request.get('/api/chat/conversations').set(headers);
+  assert.deepEqual(historyList.body.map((conversation: { id: string }) => conversation.id), [first.body.id]);
+
+  const otherUserToken = await createToken();
+  const forbiddenConversation = await request
+    .get(`/api/chat/conversations/${first.body.id}`)
+    .set('Authorization', `Bearer ${otherUserToken}`);
+  assert.equal(forbiddenConversation.status, 404);
+});
+
+test('group order link filters guest menu and imports only owner-safe items', async () => {
+  const token = await createToken();
+  const headers = { Authorization: `Bearer ${token}` };
+  const restaurants = await request.get('/api/restaurants')
+    .query({ city: 'Bengaluru', open_only: 'true', limit: 20 })
+    .set(headers);
+  const restaurant = restaurants.body[0];
+  assert.ok(restaurant, 'test dataset should have an open restaurant');
+
+  const created = await request.post('/api/groups').set(headers).send({ restaurant_id: restaurant.id });
+  assert.equal(created.status, 201);
+  assert.ok(created.body.share_token);
+  const shareToken = created.body.share_token as string;
+  const joined = await request.post(`/api/groups/${shareToken}/join`).send({
+    name: 'Group guest',
+    diet: 'veg',
+    allergens: [],
+  });
+  assert.equal(joined.status, 201);
+  const safeDish = joined.body.menu.find((dish: { veg_type: string; allergens: string[] }) =>
+    dish.veg_type === 'veg' && !dish.allergens.includes('peanut')
+  );
+  assert.ok(safeDish, 'guest menu should include at least one vegetarian dish safe for the organizer');
+
+  const added = await request.post(`/api/groups/${shareToken}/items`).send({
+    participant_token: joined.body.participant_token,
+    dish_id: safeDish.id,
+    quantity: 1,
+  });
+  assert.equal(added.status, 200);
+  assert.equal(added.body.items.length, 1);
+
+  const imported = await request.post(`/api/groups/${created.body.id}/import`).set(headers);
+  assert.equal(imported.status, 200);
+  assert.equal(imported.body.cart.items.length, 1);
+  const repeatedImport = await request.post(`/api/groups/${created.body.id}/import`).set(headers);
+  assert.equal(repeatedImport.status, 409);
+
+  const otherUser = await createToken();
+  const forbidden = await request.post(`/api/groups/${created.body.id}/import`)
+    .set('Authorization', `Bearer ${otherUser}`);
+  assert.equal(forbidden.status, 404);
+});
+
 test('all exact MCP tool names are discoverable', async () => {
   const token = await createToken();
   const list = await request
@@ -121,3 +304,4 @@ test('all exact MCP tool names are discoverable', async () => {
     assert.ok(list.text.includes(name));
   }
 });
+}

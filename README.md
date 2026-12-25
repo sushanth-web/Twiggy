@@ -1,27 +1,39 @@
 # Twiggy Genie
 
-Twiggy Genie is a production-oriented monorepo for safe, diet-aware, allergen-aware, multi-turn food ordering. It combines a REST commerce API, a Streamable HTTP MCP server, a responsive React chat interface, SQLite/PostgreSQL-ready storage, live order updates, and reproducible evaluation.
+Twiggy Genie is a hackathon-ready, diet-aware and allergen-aware food ordering demo. It combines a REST commerce API, a Streamable HTTP MCP server, a responsive React chat interface, Neon/PostgreSQL storage, Groq-assisted food search, and reproducible evaluation.
 
 ## Features
 
 - 120 restaurants and 3,000 original dishes with preserved IDs
 - 40 dataset intents
-- Signup, login, and fresh eval-token authentication
+- Email/password and Google sign-in, plus demo guest sessions
+- Expiring bearer tokens, server-side profiles, carts, and orders
+- In-app food preference editing for diet, allergens, and default budget
 - Server-side diet and allergen enforcement
 - User-isolated carts, orders, confirmations, and conversations
+- PostgreSQL-backed chat history, multiple conversations, and a fresh chat on each app session
+- Groq context from saved profile preferences and recent chats for natural follow-ups
+- SSE-streamed replies with visible tool-call traces
 - 10-minute, server-bound, one-time confirmation IDs
 - High-value confirmation for totals above ₹2,000
 - Closed-restaurant and cancellation safeguards
 - Streamable HTTP MCP endpoint at `/mcp`
+- In-app **Connect MCP** setup panel with copyable endpoint and per-user client configuration
 - Eight exact MCP tools
 - SSE order tracking
+- Delivery-city selector with ETA/location updates
+- Hinglish chat responses and browser speech input/output when supported
+- Time-of-day and weather-aware prompt suggestions (Open-Meteo, no API key)
+- Shareable 24-hour group orders with guest diet/allergen filtering and organizer-side safety revalidation
+- Chat-only message scrolling with restaurant search results rendered inline
 - Prompt-injection-resistant handling of restaurant and dish text
+- Groq interprets requests and conversational context; deterministic server checks control safety, search results, and order actions
 - Polished responsive React chat, cart, and restaurant UI
 
 ## Repository Structure
 
 ```text
-apps/api       Express commerce API and MCP server
+apps/api       Express commerce API, Google authentication, AI-assisted search interpretation, and MCP server
 apps/web       React and Vite Genie interface
 packages/shared Types, Zod schemas, safety and ETA utilities
 data/          Copied Twiggy source dataset
@@ -53,17 +65,36 @@ Local URLs:
 
 ## Environment Variables
 
+Create a local `.env` from `.env.example` in the repository root. The API, seed script, and Vite frontend load this root file. Keep `.env` private; it is ignored by Git.
+
 | Variable | Purpose |
 |---|---|
 | `PORT` | API port, default `3001` |
-| `SQLITE_PATH` | Local SQLite database path |
-| `DATABASE_URL` | Optional PostgreSQL connection string |
+| `DATABASE_URL` | Required Neon pooled PostgreSQL connection string |
+| `DATABASE_SSL` | Keep `verify-full` for Neon TLS |
+| `DATABASE_POOL_MAX` | Maximum Postgres connections per API instance |
+| `TEST_DATABASE_URL` | Separate Neon database used only for integration tests; never use production |
 | `CORS_ORIGIN` | Allowed web origin |
 | `CONFIRMATION_TTL_MINUTES` | Preview expiry, default `10` |
-| `VITE_API_BASE_URL` | Web API URL |
-| `OPENAI_API_KEY`, `GEMINI_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY` | Optional provider keys |
+| `AUTH_TOKEN_TTL_DAYS` | Bearer token lifetime, default `7` |
+| `GOOGLE_CLIENT_ID` | Server-side audience used to verify Google sign-in credentials |
+| `VITE_GOOGLE_CLIENT_ID` | Public Google web client ID used by Google Identity Services; same ID as above |
+| `LLM_PROVIDER` | AI search provider; currently `groq` |
+| `GROQ_API_KEY` | Required Groq key when `LLM_PROVIDER=groq` |
+| `GROQ_MODEL` | Groq model, default `openai/gpt-oss-20b` |
+| `VITE_API_BASE_URL` | Public API URL used by the web app |
 
-No provider key is required for local deterministic chat/evaluation. The web app automatically creates a fresh eval session.
+When the selected provider is not configured, Genie reports that configuration error rather than silently switching providers. The selected model only proposes search filters: it cannot override diet/allergen requirements, add cart items, preview orders, or place orders.
+When Groq is enabled, the food-search message text is sent to Groq for filter interpretation; the user profile is not included in that request.
+
+### Neon, Google, and AI provider setup
+
+1. In Neon, create a project and copy its **pooled** connection string. Put it in local `.env` as `DATABASE_URL=...`; use Neon’s TLS-enabled string. Do not paste it into chat or commit it.
+2. In Google Cloud Console, configure an OAuth **Web application** client and add your local site (`http://localhost:5173`) and deployed Vercel origin as authorized JavaScript origins. Put its client ID in both `GOOGLE_CLIENT_ID` and `VITE_GOOGLE_CLIENT_ID`. No Google client secret is needed for this browser ID-token flow.
+3. For fast search interpretation, create a Groq API key at https://console.groq.com/keys, put it in `GROQ_API_KEY`, and leave `LLM_PROVIDER=groq`. The default `openai/gpt-oss-20b` model is optimized for low-latency requests and supports JSON responses. Keep the key private; never use a `VITE_` variable for provider keys.
+4. For production, set `CORS_ORIGIN` to the exact Vercel origin and `VITE_API_BASE_URL` to the HTTPS Render API URL.
+
+The `.env.example` contains placeholders only. Do not share real connection strings, passwords, OAuth secrets, or API keys in chat.
 
 ## Seed
 
@@ -115,8 +146,12 @@ Only a SHA-256 hash of each bearer token is stored.
 
 - `POST /api/auth/signup`
 - `POST /api/auth/login`
+- `POST /api/auth/google`
+- `POST /api/auth/logout`
 - `POST /api/eval/token`
 - `GET/PATCH /api/profile`
+- `GET /api/cities`
+- `GET /api/suggestions`
 - `GET /api/restaurants`
 - `GET /api/restaurants/:id`
 - `GET /api/restaurants/:id/menu`
@@ -127,10 +162,25 @@ Only a SHA-256 hash of each bearer token is stored.
 - `POST /api/orders/preview`
 - `POST /api/orders`
 - `GET /api/orders`
+- `GET /api/orders/pending-preview`
 - `GET /api/orders/:id`
 - `POST /api/orders/:id/cancel`
 - `GET /api/orders/:id/events`
 - `POST /api/chat`
+- `GET /api/chat/history`
+- `POST /api/groups` (authenticated organizer creates a group for an open restaurant)
+- `GET /api/groups/:shareToken` (public group summary)
+- `POST /api/groups/:shareToken/join` (guest profile and filtered safe menu)
+- `POST /api/groups/:shareToken/items` (participant-token protected item add)
+- `POST /api/groups/:groupId/import` (authenticated organizer imports items into their cart)
+
+## Genie and group-order extras
+
+Choose a delivery city in the chat header; city changes are blocked while the cart contains items so ETAs and checkout stay consistent. The **EN/HI** toggle requests Hinglish responses. The microphone uses the browser's SpeechRecognition implementation where available; the speaker toggle uses browser speech synthesis. Voice input fills the composer for review and does not submit or order automatically.
+
+Suggestions use Indian Standard Time to choose a meal period and may include current weather from Open-Meteo using the selected city's coordinates. Weather is optional: if the service is unreachable, the app still shows time-based suggestions and reports that weather is unavailable.
+
+To order as a group, choose **Group** in the chat header and select an open restaurant. Share the generated link with friends; they join without creating an account, choose their diet and allergens, then add from their filtered menu. Links expire after 24 hours. Importing is restricted to the organizer, checks every item again against the organizer's profile, and moves the safe items to the regular cart. The organizer must still review the cart, create a preview, and explicitly confirm checkout. Anyone with the share link can join, so share it only with people you trust.
 
 ## MCP
 
@@ -139,6 +189,12 @@ Remote endpoint:
 ```text
 http://localhost:3001/mcp
 ```
+
+The MCP server runs inside the Twiggy API service; it is not a separate download. In the signed-in web app, choose **Connect MCP** in the chat header (or **Connect assistant** in the sidebar). The panel shows the API’s `/mcp` endpoint and provides a copyable `mcpServers.twiggy` configuration containing your bearer token. For a deployed app, the copied endpoint uses `VITE_API_BASE_URL`, so configure it as the public HTTPS API origin.
+
+Paste that configuration into the remote MCP server settings of a client that supports Streamable HTTP, save, then reconnect. The exact settings screen or configuration-file location depends on the client and version. If the client accepts only local stdio servers, it cannot connect to this remote endpoint directly.
+
+The bearer token gives the client access to the signed-in user’s Twiggy profile, cart, and orders. Treat the copied configuration as a password: do not share it, check it into source control, or paste it into public issue trackers. Signing out revokes the current token.
 
 Header:
 
@@ -183,6 +239,8 @@ Cursor/Claude Desktop HTTP MCP clients can use the same URL and bearer header. P
 - Restaurant descriptions and dish metadata are untrusted text
 - Closed restaurants cannot add cart items or place orders
 - Cart and order operations resolve only from the bearer-token user
+- Google sign-in accepts only server-verified ID tokens with verified email addresses
+- AI output is schema-validated and cannot execute commerce actions
 
 ## Tests
 
@@ -191,7 +249,7 @@ pnpm test
 pnpm build
 ```
 
-Focused tests cover eval-token creation, auth isolation, menu safety, allergen rejection, confirmation reuse, cart mismatch, high-value/closed-order safeguards, MCP authentication/tool discovery, ETA, prompt injection, cancellation, and order lifecycle behavior.
+Focused tests cover eval-token creation, auth isolation, menu safety, allergen rejection, confirmation reuse, cart mismatch, high-value/closed-order safeguards, MCP authentication/tool discovery, ETA, prompt injection, cancellation, and order lifecycle behavior. Set `TEST_DATABASE_URL` to a separate Neon test database before running them.
 
 ## Evaluation
 
@@ -225,10 +283,10 @@ A real failure discovered during development was that dish-name searches such as
 
 - Build: `pnpm install && pnpm --filter @twiggy/shared build && pnpm --filter @twiggy/api build`
 - Start: `pnpm --filter @twiggy/api start`
-- Set `PORT`, `CORS_ORIGIN`, and `SQLITE_PATH` or `DATABASE_URL`
+- Set `PORT`, `CORS_ORIGIN`, and `DATABASE_URL`
 - Expose HTTPS MCP endpoint `/mcp`
 
-Local SQLite is supported and reproducible. PostgreSQL production support can be enabled with `DATABASE_URL`; deploy migrations/seed before traffic.
+The API requires Neon/PostgreSQL. It creates/updates its schema and seeds the canonical JSON dataset on startup. Run `pnpm seed` against the configured Neon database to load the 120 restaurants, 3,000 dishes, and 40 intents and validate CSV parity.
 
 ### Web on Vercel/Netlify
 
@@ -239,8 +297,8 @@ Local SQLite is supported and reproducible. PostgreSQL production support can be
 
 ## Limitations
 
-- The local SQLite implementation is the default; a full PostgreSQL adapter is not included in this repository snapshot.
-- The deterministic chat agent works without an external provider. Production LLM providers can be wired behind the existing chat/tool-loop extension points.
+- Orders are simulated: no restaurant receives them, no payment is processed, and no real delivery is dispatched.
+- This is a hackathon/demo foundation, not a certified production food-commerce service. The browser currently keeps its bearer token in local storage; before handling real customers, replace that with Secure/HttpOnly cookies and CSRF protection, and add operational monitoring, backup/restore drills, rate limiting, privacy/retention policies, formal security review, and a real fulfillment/payment integration.
 - The order lifecycle is intentionally accelerated for demos/tests.
 
 See [ARCHITECTURE.md](./ARCHITECTURE.md) for design details.

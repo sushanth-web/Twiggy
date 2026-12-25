@@ -1,18 +1,22 @@
-import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
 import { router } from './routes.js';
 import { handleMcpRequest } from './mcp.js';
 import { ApiError, errorPayload } from './services.js';
+import { initializeDatabase } from './db.js';
 
 const app = express();
 const port = Number(process.env.PORT || 3001);
+const databaseReady = initializeDatabase();
 
 app.use(cors({
   origin: process.env.CORS_ORIGIN?.split(',').map((value) => value.trim()) || true,
   credentials: true,
 }));
 app.use(express.json({ limit: '1mb' }));
+app.use((_req, _res, next) => {
+  void databaseReady.then(() => next()).catch(next);
+});
 
 app.get('/api/health', (_req, res) => {
   res.json({ ok: true, service: 'Twiggy Commerce API', status: 'healthy' });
@@ -81,11 +85,12 @@ app.use((error: unknown, _req: express.Request, res: express.Response, _next: ex
     res.status(error.status).json(errorPayload(error));
     return;
   }
-  res.status(401).json({
+  console.error('Unhandled API error:', error);
+  res.status(500).json({
     ok: false,
     error: {
-      code: 'REQUEST_ERROR',
-      message: error instanceof Error ? error.message : 'Request failed.',
+      code: 'INTERNAL_ERROR',
+      message: 'An unexpected server error occurred.',
     },
   });
 });
@@ -93,8 +98,13 @@ app.use((error: unknown, _req: express.Request, res: express.Response, _next: ex
 export { app };
 
 if (process.env.NODE_ENV !== 'test') {
-  app.listen(port, () => {
-    console.log(`Twiggy API listening on http://localhost:${port}`);
-    console.log(`MCP endpoint: http://localhost:${port}/mcp`);
+  void databaseReady.then(() => {
+    app.listen(port, () => {
+      console.log(`Twiggy API listening on http://localhost:${port}`);
+      console.log(`MCP endpoint: http://localhost:${port}/mcp`);
+    });
+  }).catch((error: unknown) => {
+    console.error('Failed to initialize database:', error);
+    process.exitCode = 1;
   });
 }

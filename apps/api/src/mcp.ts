@@ -42,14 +42,7 @@ function toolResult(payload: Record<string, unknown>): { content: { type: 'text'
   };
 }
 
-function createMcpServer(authorization: string | undefined): McpServer {
-  let authUser: ReturnType<typeof resolveBearerToken>;
-  try {
-    authUser = resolveBearerToken(authorization);
-  } catch (error) {
-    throw error;
-  }
-
+async function createMcpServer(authUser: Awaited<ReturnType<typeof resolveBearerToken>>): Promise<McpServer> {
   const server = new McpServer(
     { name: 'Twiggy Genie MCP', version: '1.0.0' },
     {
@@ -57,9 +50,9 @@ function createMcpServer(authorization: string | undefined): McpServer {
     }
   );
 
-  const run = (operation: () => unknown) => {
+  const run = async (operation: () => Promise<unknown>) => {
     try {
-      return toolResult({ ok: true, data: operation() });
+      return toolResult({ ok: true, data: await operation() });
     } catch (error) {
       if (error instanceof ApiError) {
         return toolResult(errorPayload(error));
@@ -148,12 +141,12 @@ function createMcpServer(authorization: string | undefined): McpServer {
 export async function handleMcpRequest(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const authorization = req.headers.authorization;
-    resolveBearerToken(authorization);
+    const authUser = await resolveBearerToken(authorization);
 
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
     });
-    const server = createMcpServer(authorization);
+    const server = await createMcpServer(authUser);
     await server.connect(transport);
     await transport.handleRequest(req as never, res as never, req.body);
   } catch (error) {

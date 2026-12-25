@@ -68,15 +68,15 @@ Seed:
 ## Recommended Stack
 
 - API: Express or Fastify
-- Database: SQLite locally for reproducibility, optional PostgreSQL via `DATABASE_URL`
+- Database: Neon PostgreSQL via `DATABASE_URL`
 - MCP: Official `@modelcontextprotocol/sdk`
 - Web: React with Vite
-- Agent: OpenAI-compatible tool-calling API or a provider such as Gemini, Groq, or OpenRouter
+- Agent: OpenAI-compatible tool-calling API or a provider such as Groq or OpenRouter
 - Real-time: Server-Sent Events
 - Tests: Vitest and Supertest
 - Validation: Zod
 
-Use SQLite when no `DATABASE_URL` is configured and PostgreSQL when it is configured.
+Require `DATABASE_URL` and use PostgreSQL for all application data.
 
 ## Mandatory Authentication
 
@@ -723,8 +723,7 @@ Add support for deployment to:
 
 - Render or Railway for the API
 - Vercel or Netlify for the web app
-- SQLite for local development
-- PostgreSQL for production
+- Neon PostgreSQL for development and production
 - HTTPS MCP endpoint
 
 The deployed MCP endpoint should be usable by a real client.

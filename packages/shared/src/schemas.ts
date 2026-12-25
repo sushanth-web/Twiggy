@@ -62,6 +62,22 @@ export const PlaceOrderSchema = z.object({
   confirm_high_value: z.boolean().optional(),
 });
 
+export const CreateGroupOrderSchema = z.object({
+  restaurant_id: z.string().min(1),
+});
+
+export const JoinGroupOrderSchema = z.object({
+  name: z.string().trim().min(1).max(80),
+  diet: DietSchema.default('veg'),
+  allergens: z.array(z.string().trim().min(1).max(40)).max(30).default([]),
+});
+
+export const AddGroupOrderItemSchema = z.object({
+  participant_token: z.string().min(32),
+  dish_id: z.string().min(1),
+  quantity: z.number().int().min(1).max(MAX_ITEM_QUANTITY).default(1),
+});
+
 // MCP Tool Input Schemas
 export const SearchRestaurantsInputSchema = z.object({
   city: z.string().optional().describe('City name, defaults to user profile city'),
