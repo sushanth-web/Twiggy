@@ -5,7 +5,11 @@
   "rewrites": [
     {
       "source": "/mcp",
-      "destination": "/api/mcp"
+      "destination": "/api?__twiggy_route=/mcp"
+    },
+    {
+      "source": "/api/:path*",
+      "destination": "/api?__twiggy_route=/api/:path*"
     }
   ],
   "headers": [
