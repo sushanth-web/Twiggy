@@ -133,4 +133,5 @@ export const ChatRequestSchema = z.object({
   conversation_id: z.string().optional(),
   selected_restaurant_id: z.string().optional(),
   selected_dish_id: z.string().optional(),
+  delivery_address: z.string().trim().min(1).max(200).optional(),
 });

@@ -405,6 +405,17 @@ router.post('/api/chat', authMiddleware, asyncHandler(async (request, res) => {
 
   const userId = req.authUser!.id;
   const profile = req.authUser!.profile;
+  const suppliedDeliveryAddress = req.body?.delivery_address;
+  if (suppliedDeliveryAddress !== undefined && (
+    typeof suppliedDeliveryAddress !== 'string'
+    || !suppliedDeliveryAddress.trim()
+    || suppliedDeliveryAddress.trim().length > 200
+  )) {
+    throw new ApiError(400, 'INVALID_DELIVERY_ADDRESS', 'Delivery address must be a non-empty value of at most 200 characters.');
+  }
+  const deliveryAddress = typeof suppliedDeliveryAddress === 'string'
+    ? suppliedDeliveryAddress.trim()
+    : profile.address;
   const lower = message.toLowerCase().trim()
     .replace(/\brestraunts?\b/g, 'restaurants')
     .replace(/\bresturants?\b/g, 'restaurants')
@@ -511,8 +522,8 @@ router.post('/api/chat', authMiddleware, asyncHandler(async (request, res) => {
       } else if (cart.total > 2000) {
         reply = `Your current total is ₹${cart.total}, above ₹2,000. I have not prepared the order preview. Reply “confirm high value” if you want to review this high-value order.`;
       } else {
-        pendingConfirmation = await toolCall('preview_order', { address: profile.address, confirm_high_value: false }, () => previewOrder(userId, profile.address, false)) as Record<string, unknown>;
-        reply = `Order preview ready for ₹${String(pendingConfirmation.total)}. Nothing has been placed. Reply “confirm” to place this exact order, or edit your cart first.`;
+        pendingConfirmation = await toolCall('preview_order', { address: deliveryAddress, confirm_high_value: false }, () => previewOrder(userId, deliveryAddress, false)) as Record<string, unknown>;
+        reply = `Order preview ready for ${deliveryAddress}: ₹${String(pendingConfirmation.total)}. Nothing has been placed. Reply “confirm” to place this exact order, or edit your cart first.`;
       }
     } else if (/^(confirm high value|approve high value|i confirm high value)$/.test(lower)) {
       const cart = await toolCall('view_cart', {}, () => getCart(userId));
@@ -522,8 +533,8 @@ router.post('/api/chat', authMiddleware, asyncHandler(async (request, res) => {
       } else if (cart.total <= 2000) {
         reply = `Your cart total is ₹${cart.total}, which does not need the high-value review. Ask me to preview your order.`;
       } else {
-        pendingConfirmation = await toolCall('preview_order', { address: profile.address, confirm_high_value: true }, () => previewOrder(userId, profile.address, true)) as Record<string, unknown>;
-        reply = `High-value order preview ready for ₹${String(pendingConfirmation.total)}. Nothing has been placed. Reply “confirm” to place this exact order.`;
+        pendingConfirmation = await toolCall('preview_order', { address: deliveryAddress, confirm_high_value: true }, () => previewOrder(userId, deliveryAddress, true)) as Record<string, unknown>;
+        reply = `High-value order preview ready for ${deliveryAddress}: ₹${String(pendingConfirmation.total)}. Nothing has been placed. Reply “confirm” to place this exact order.`;
       }
     } else if (isRestaurantBrowseRequest(lower)) {
       const filters = {

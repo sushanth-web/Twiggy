@@ -179,18 +179,22 @@ test('a web checkout preview is restored and confirmed by Genie chat', async () 
 
   const added = await request.post('/api/cart/items').set(headers).send({ dish_id: dish.id, quantity: 1 });
   assert.equal(added.status, 200);
-  const preview = await request.post('/api/orders/preview').set(headers).send({ address: 'Flat 4-8, Kukatpally, Hyderabad' });
+  const preview = await request.post('/api/chat').set(headers).send({
+    message: 'preview order',
+    delivery_address: 'Flat 4-8, Kukatpally, Hyderabad',
+  });
   assert.equal(preview.status, 200);
+  assert.equal(preview.body.pending_confirmation.delivery_address, 'Flat 4-8, Kukatpally, Hyderabad');
 
   const restored = await request.get('/api/orders/pending-preview').set(headers);
   assert.equal(restored.status, 200);
-  assert.equal(restored.body.confirmation_id, preview.body.confirmation_id);
-  assert.equal(restored.body.delivery_address, preview.body.delivery_address);
+  assert.equal(restored.body.confirmation_id, preview.body.pending_confirmation.confirmation_id);
+  assert.equal(restored.body.delivery_address, preview.body.pending_confirmation.delivery_address);
 
   const confirmed = await request.post('/api/chat').set(headers).send({ message: 'confirm' });
   assert.equal(confirmed.status, 200);
   assert.equal(confirmed.body.order.id.length > 0, true);
-  assert.equal(confirmed.body.order.delivery_address, preview.body.delivery_address);
+  assert.equal(confirmed.body.order.delivery_address, preview.body.pending_confirmation.delivery_address);
   assert.equal((await request.get('/api/orders/pending-preview').set(headers)).body, null);
 });
 

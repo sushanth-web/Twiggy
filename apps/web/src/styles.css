@@ -182,10 +182,16 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px
 .checkout-address { display: grid; gap: 4px; margin-top: 13px; padding: 10px 11px; border: 1px solid #e6ece5; border-radius: 10px; background: #fafcf9; }
 .checkout-address span { color: var(--muted); font-size: 10px; }
 .checkout-address strong { color: var(--ink); font-size: 11px; line-height: 1.45; overflow-wrap: anywhere; }
+.delivery-address-field { display: grid; gap: 6px; margin-top: 13px; color: #536159; font-size: 10px; font-weight: 700; }
+.delivery-address-field textarea { width: 100%; min-height: 68px; resize: vertical; border: 1px solid #dfe7df; border-radius: 10px; padding: 9px 10px; color: var(--ink); background: #fcfdfb; font-size: 11px; line-height: 1.45; }
+.delivery-address-field textarea:focus { border-color: #99c0a6; outline: 0; box-shadow: 0 0 0 3px #edf5ed; }
+.delivery-address-field small { color: var(--muted); font-size: 9px; font-weight: 400; line-height: 1.45; }
+.delivery-address-warning { margin-top: 8px; border: 1px solid #f1d8bd; border-radius: 9px; padding: 9px 10px; background: #fff8ef; color: #81572f; font-size: 10px; line-height: 1.5; }
 .preview-button, .place-button { min-height: 41px; border-radius: 10px; font-size: 11px; font-weight: 800; }
 .preview-button { border: 1px solid #cfe1d1; background: #f3f8f2; color: var(--green); }
 .preview-button.full { width: 100%; margin-top: 12px; }
 .place-button { border: 0; background: var(--green); color: white; }
+.preview-card button:disabled { opacity: .55; cursor: not-allowed; }
 .cart-error { margin-top: 10px; border-radius: 8px; background: #fff0f0; color: #9b2c2c; padding: 8px 10px; font-size: 12px; }
 .preview-button:disabled, .place-button:disabled { opacity: .55; cursor: not-allowed; }
 .high-value-check { display: flex; align-items: flex-start; gap: 8px; margin-top: 13px; color: #72523f; font-size: 10px; line-height: 1.45; }

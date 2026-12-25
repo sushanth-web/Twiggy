@@ -4,6 +4,19 @@ const configuredApi = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '
 function isLoopbackHostname(hostname: string): boolean {
   return hostname === 'localhost' || hostname === '[::1]' || hostname === '::1' || /^127(?:\.\d{1,3}){3}$/.test(hostname);
 }
+function getConflictingAddressCity(address: string, selectedCity: string, cities: string[]): string | null {
+  const normalize = (value: string) => value.toLocaleLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const normalizedAddress = normalize(address);
+  const normalizedSelectedCity = normalize(selectedCity);
+  return cities.find((city) => {
+    const normalizedCity = normalize(city);
+    const isMentioned = normalizedAddress.includes(normalizedCity);
+    const isSelectedCity = normalizedCity === normalizedSelectedCity
+      || normalizedCity.endsWith(` ${normalizedSelectedCity}`)
+      || normalizedSelectedCity.endsWith(` ${normalizedCity}`);
+    return isMentioned && !isSelectedCity;
+  }) || null;
+}
 const configuredApiIsLoopback = (() => {
   if (!configuredApi) return false;
   try {
@@ -160,6 +173,7 @@ export default function App() {
   const [historyLoading, setHistoryLoading] = useState(false);
   const [toolTrace, setToolTrace] = useState<ToolTrace[]>([]);
   const [pendingPreview, setPendingPreview] = useState<Record<string, unknown> | null>(null);
+  const [deliveryAddress, setDeliveryAddress] = useState('');
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [cartOpen, setCartOpen] = useState(() => !window.matchMedia('(max-width: 700px)').matches);
@@ -191,6 +205,13 @@ export default function App() {
   const [preferencesMessage, setPreferencesMessage] = useState('');
   const [preferencesError, setPreferencesError] = useState('');
   const incomingShareToken = useMemo(() => new URLSearchParams(window.location.search).get('group'), []);
+  const conflictingAddressCity = profile && deliveryAddress.trim()
+    ? getConflictingAddressCity(deliveryAddress, profile.city, cities)
+    : null;
+  const pendingPreviewAddress = typeof pendingPreview?.delivery_address === 'string'
+    ? pendingPreview.delivery_address.trim()
+    : '';
+  const pendingPreviewAddressChanged = Boolean(pendingPreview && pendingPreviewAddress !== deliveryAddress.trim());
 
   useEffect(() => {
     const mobileQuery = window.matchMedia('(max-width: 700px)');
@@ -320,6 +341,9 @@ export default function App() {
     setConversations(conversationList);
     setMessages([{ role: 'assistant', text: 'Hi! I’m Genie. What would you like to eat today?' }]);
     setPendingPreview(pendingBody);
+    setDeliveryAddress(
+      typeof pendingBody?.delivery_address === 'string' ? pendingBody.delivery_address : profileBody.address
+    );
     setCities(citiesBody);
     setSessionReady(true);
     void loadContextualSuggestions(sessionToken);
@@ -892,6 +916,13 @@ export default function App() {
   async function sendMessage(text: string) {
     const trimmed = text.trim();
     if (!trimmed || !token || !conversationId || loading) return;
+    const isOrderConfirmation = /^(?:yes(?: please)?|y|confirm(?:\s+(?:the\s+)?order)?|place(?:\s+(?:the\s+)?order)|place it|go ahead|do it)[.!'\s]*$/i.test(trimmed);
+    if (isOrderConfirmation && (conflictingAddressCity || pendingPreviewAddressChanged)) {
+      setError(conflictingAddressCity
+        ? `The address mentions ${conflictingAddressCity}, but the selected delivery city is ${profile?.city}. Correct the address and create a fresh preview before confirming.`
+        : 'The delivery address changed since this preview. Refresh the preview before confirming.');
+      return;
+    }
     setLoading(true);
     setError('');
     setMessages((current) => [...current, { role: 'user', text: trimmed }]);
@@ -904,7 +935,12 @@ export default function App() {
       const response = await fetch(`${API}/api/chat`, {
         method: 'POST',
         headers: { ...headers, Accept: 'text/event-stream' },
-        body: JSON.stringify({ message: trimmed, language, conversation_id: conversationId }),
+        body: JSON.stringify({
+          message: trimmed,
+          language,
+          conversation_id: conversationId,
+          delivery_address: deliveryAddress.trim(),
+        }),
       });
       if (!response.ok) {
         const failed = await response.json();
@@ -1089,6 +1125,14 @@ export default function App() {
 
   async function previewOrder() {
     if (!token || !cart || cart.items.length === 0) return;
+    if (!deliveryAddress.trim()) {
+      setError('Enter the full delivery address before creating an order preview.');
+      return;
+    }
+    if (conflictingAddressCity) {
+      setError(`The address mentions ${conflictingAddressCity}, but the selected delivery city is ${profile?.city}. Update the address before previewing.`);
+      return;
+    }
     if (cart.total > 2000 && !highValueAcknowledged) {
       setError('Please acknowledge the high-value order before creating its preview.');
       return;
@@ -1100,7 +1144,7 @@ export default function App() {
         method: 'POST',
         headers,
         body: JSON.stringify({
-          address: profile?.address,
+          address: deliveryAddress.trim(),
           confirm_high_value: highValueAcknowledged,
         }),
       });
@@ -1115,7 +1159,7 @@ export default function App() {
         ...current,
         {
           role: 'assistant',
-          text: `Order preview ready: ₹${preview.total}. The order has not been placed. Reply “confirm” or use Confirm & place order below.`,
+          text: `Order preview ready for ${preview.delivery_address}: ₹${preview.total}. The order has not been placed. Reply “confirm” or use Confirm & place order below.`,
         },
       ]);
     } catch (previewError) {
@@ -1127,6 +1171,12 @@ export default function App() {
 
   async function placePendingOrder() {
     if (!token || !pendingPreview?.confirmation_id) return;
+    if (conflictingAddressCity || pendingPreviewAddressChanged) {
+      setError(conflictingAddressCity
+        ? `The address mentions ${conflictingAddressCity}, but the selected delivery city is ${profile?.city}. Correct the address and refresh the preview.`
+        : 'The delivery address changed since this preview. Refresh the preview before confirming.');
+      return;
+    }
     setLoading(true);
     setError('');
     try {
@@ -1208,7 +1258,7 @@ export default function App() {
             </div>
             <div className="chat-header-actions">
               <label className="location-select">
-                <span>Deliver to</span>
+                <span>Delivery city</span>
                 <select
                   value={profile?.city || ''}
                   aria-label="Delivery city"
@@ -1332,7 +1382,12 @@ export default function App() {
                 <span>Deliver to: {String(pendingPreview.delivery_address || 'Address unavailable')}</span>
                 <span>₹{String(pendingPreview.total)} · Nothing placed yet</span>
               </div>
-              <button onClick={() => void sendMessage('confirm')}>Confirm</button>
+              <button
+                onClick={() => void sendMessage('confirm')}
+                disabled={Boolean(conflictingAddressCity || pendingPreviewAddressChanged)}
+              >
+                Confirm
+              </button>
             </div>
           )}
 
@@ -1491,6 +1546,31 @@ export default function App() {
                   <div className="grand-total"><span>Total</span><strong>₹{cart.total}</strong></div>
                   {cart.eta_minutes && <small>Estimated arrival: {cart.eta_minutes} min</small>}
                 </div>
+                <label className="delivery-address-field">
+                  <span>Full delivery address</span>
+                  <textarea
+                    value={deliveryAddress}
+                    onChange={(event) => {
+                      setDeliveryAddress(event.target.value);
+                      setError('');
+                    }}
+                    maxLength={200}
+                    rows={2}
+                    placeholder="Flat or house, street, area, city, PIN code"
+                    aria-label="Full delivery address"
+                  />
+                  <small>Used for this order. The delivery-city selector does not change the street address.</small>
+                </label>
+                {conflictingAddressCity && (
+                  <div className="delivery-address-warning" role="alert">
+                    This address mentions {conflictingAddressCity}, but the selected delivery city is {profile?.city}. Correct it before previewing.
+                  </div>
+                )}
+                {pendingPreviewAddressChanged && !conflictingAddressCity && (
+                  <div className="delivery-address-warning" role="status">
+                    The address differs from the active preview. Refresh the preview before confirming.
+                  </div>
+                )}
                 {error && <div className="cart-error">{error}</div>}
                 {pendingPreview ? (
                   <>
@@ -1499,8 +1579,8 @@ export default function App() {
                     <strong>{String(pendingPreview.delivery_address || 'Address unavailable')}</strong>
                   </div>
                   <div className="checkout-actions">
-                      <button className="preview-button" onClick={() => void previewOrder()} disabled={loading}>Refresh preview</button>
-                    <button className="place-button" onClick={() => void placePendingOrder()} disabled={loading}>
+                      <button className="preview-button" onClick={() => void previewOrder()} disabled={loading || Boolean(conflictingAddressCity)}>Refresh preview</button>
+                    <button className="place-button" onClick={() => void placePendingOrder()} disabled={loading || Boolean(conflictingAddressCity || pendingPreviewAddressChanged)}>
                       Confirm & place order
                     </button>
                   </div>
@@ -1517,7 +1597,7 @@ export default function App() {
                           I understand this order exceeds ₹2,000
                         </label>
                       )}
-                      <button className="preview-button full" onClick={() => void previewOrder()} disabled={loading || (cart.total > 2000 && !highValueAcknowledged)}>
+                      <button className="preview-button full" onClick={() => void previewOrder()} disabled={loading || Boolean(conflictingAddressCity) || !deliveryAddress.trim() || (cart.total > 2000 && !highValueAcknowledged)}>
                         Preview order
                       </button>
                     </>
