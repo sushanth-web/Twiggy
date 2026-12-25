@@ -101,7 +101,7 @@ async function createMcpServer(authUser: Awaited<ReturnType<typeof resolveBearer
 
   server.registerTool('preview_order', {
     title: 'Preview order',
-    description: 'Create a server-bound, 10-minute confirmation ID for the exact current cart. Never places an order.',
+    description: 'Create a server-bound, 10-minute confirmation ID for the exact current cart and delivery address. The saved address is the one used if this confirmation is placed. Never places an order.',
     inputSchema: PreviewOrderInputSchema,
     outputSchema: ToolOutputSchema,
   }, async (args) => run(() => previewOrder(

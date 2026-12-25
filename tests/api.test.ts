@@ -132,7 +132,7 @@ test('closed restaurants are excluded from available search', async () => {
 });
 
 test('preview is server bound and reused confirmation is rejected', async () => {
-  const token = await createToken();
+  const token = await createToken({ address: 'MG Road, Bengaluru' });
   const menu = await request
     .get('/api/restaurants/R001/menu')
     .set('Authorization', `Bearer ${token}`);
@@ -148,15 +148,19 @@ test('preview is server bound and reused confirmation is rejected', async () => 
   const preview = await request
     .post('/api/orders/preview')
     .set('Authorization', `Bearer ${token}`)
-    .send({ address: 'MG Road, Bengaluru' });
+    .send({ address: 'Flat 4-8, Kukatpally, Hyderabad' });
   assert.equal(preview.status, 200);
   assert.match(preview.body.confirmation_id, /^CONF-/);
+  assert.equal(preview.body.delivery_address, 'Flat 4-8, Kukatpally, Hyderabad');
+  const profile = await request.get('/api/profile').set('Authorization', `Bearer ${token}`);
+  assert.notEqual(profile.body.address, preview.body.delivery_address);
 
   const placed = await request
     .post('/api/orders')
     .set('Authorization', `Bearer ${token}`)
     .send({ confirmation_id: preview.body.confirmation_id });
   assert.equal(placed.status, 201);
+  assert.equal(placed.body.delivery_address, preview.body.delivery_address);
 
   const reused = await request
     .post('/api/orders')
@@ -175,16 +179,18 @@ test('a web checkout preview is restored and confirmed by Genie chat', async () 
 
   const added = await request.post('/api/cart/items').set(headers).send({ dish_id: dish.id, quantity: 1 });
   assert.equal(added.status, 200);
-  const preview = await request.post('/api/orders/preview').set(headers).send({ address: 'MG Road, Bengaluru' });
+  const preview = await request.post('/api/orders/preview').set(headers).send({ address: 'Flat 4-8, Kukatpally, Hyderabad' });
   assert.equal(preview.status, 200);
 
   const restored = await request.get('/api/orders/pending-preview').set(headers);
   assert.equal(restored.status, 200);
   assert.equal(restored.body.confirmation_id, preview.body.confirmation_id);
+  assert.equal(restored.body.delivery_address, preview.body.delivery_address);
 
   const confirmed = await request.post('/api/chat').set(headers).send({ message: 'confirm' });
   assert.equal(confirmed.status, 200);
   assert.equal(confirmed.body.order.id.length > 0, true);
+  assert.equal(confirmed.body.order.delivery_address, preview.body.delivery_address);
   assert.equal((await request.get('/api/orders/pending-preview').set(headers)).body, null);
 });
 

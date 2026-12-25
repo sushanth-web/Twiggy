@@ -53,7 +53,7 @@ export const UpdateCartItemSchema = z.object({
 });
 
 export const PreviewOrderSchema = z.object({
-  address: z.string().min(1).max(200).optional(),
+  address: z.string().trim().min(1).max(200).optional(),
   confirm_high_value: z.boolean().optional(),
 });
 
@@ -111,7 +111,7 @@ export const AddToCartInputSchema = z.object({
 export const ViewCartInputSchema = z.object({});
 
 export const PreviewOrderInputSchema = z.object({
-  address: z.string().optional().describe('Optional delivery address override'),
+  address: z.string().trim().min(1).max(200).optional().describe('Optional delivery address override; this exact address is saved with the confirmation and used if placed'),
   confirm_high_value: z.boolean().optional().describe('Set true only after user explicitly confirms >₹2,000 high-value order'),
 });
 

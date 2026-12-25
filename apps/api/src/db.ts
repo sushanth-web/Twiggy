@@ -117,7 +117,8 @@ const POSTGRES_SCHEMA = `
   CREATE INDEX IF NOT EXISTS idx_carts_user ON carts(user_id);
   CREATE TABLE IF NOT EXISTS confirmations (
     id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    cart_snapshot TEXT NOT NULL, total DOUBLE PRECISION NOT NULL, expires_at TEXT NOT NULL,
+    cart_snapshot TEXT NOT NULL, delivery_address TEXT NOT NULL DEFAULT '',
+    total DOUBLE PRECISION NOT NULL, expires_at TEXT NOT NULL,
     consumed BOOLEAN NOT NULL, created_at TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_confirmations_id_expiry ON confirmations(id, expires_at);
@@ -207,6 +208,14 @@ export function initializeDatabase(): Promise<void> {
     for (const statement of POSTGRES_SCHEMA.split(';').map((part) => part.trim()).filter(Boolean)) {
       await pool.query(statement);
     }
+    await pool.query("ALTER TABLE confirmations ADD COLUMN IF NOT EXISTS delivery_address TEXT NOT NULL DEFAULT ''");
+    await pool.query(`
+      UPDATE confirmations AS confirmation
+      SET delivery_address = profile.address
+      FROM profiles AS profile
+      WHERE confirmation.user_id = profile.user_id
+        AND confirmation.delivery_address = ''
+    `);
     await pool.query("ALTER TABLE conversations ADD COLUMN IF NOT EXISTS title TEXT NOT NULL DEFAULT 'New chat'");
     await pool.query('DROP INDEX IF EXISTS idx_conversations_user_unique');
     await pool.query('CREATE INDEX IF NOT EXISTS idx_conversations_user_updated ON conversations(user_id, updated_at DESC)');

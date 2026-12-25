@@ -162,7 +162,7 @@ export default function App() {
   const [pendingPreview, setPendingPreview] = useState<Record<string, unknown> | null>(null);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
-  const [cartOpen, setCartOpen] = useState(true);
+  const [cartOpen, setCartOpen] = useState(() => !window.matchMedia('(max-width: 700px)').matches);
   const [error, setError] = useState('');
   const [activeView, setActiveView] = useState<'chat' | 'restaurants' | 'orders' | 'history'>('chat');
   const [orders, setOrders] = useState<Order[]>([]);
@@ -191,6 +191,14 @@ export default function App() {
   const [preferencesMessage, setPreferencesMessage] = useState('');
   const [preferencesError, setPreferencesError] = useState('');
   const incomingShareToken = useMemo(() => new URLSearchParams(window.location.search).get('group'), []);
+
+  useEffect(() => {
+    const mobileQuery = window.matchMedia('(max-width: 700px)');
+    const syncCartVisibility = () => setCartOpen(!mobileQuery.matches);
+    syncCartVisibility();
+    mobileQuery.addEventListener('change', syncCartVisibility);
+    return () => mobileQuery.removeEventListener('change', syncCartVisibility);
+  }, []);
 
   useEffect(() => {
     if (new URLSearchParams(window.location.search).has('group')) return;
@@ -1234,7 +1242,7 @@ export default function App() {
                 <span aria-hidden="true">＋</span> Group
               </button>
               <button className="mcp-open" onClick={() => setMcpOpen(true)}>Connect MCP</button>
-              <button className="icon-button" onClick={() => setCartOpen((open) => !open)} aria-label="Toggle cart">
+              <button className="icon-button" onClick={() => setCartOpen((open) => !open)} aria-label="Toggle cart" aria-expanded={cartOpen}>
                 🛒
                 {cart && cart.items.length > 0 && <span className="cart-count">{cart.items.length}</span>}
               </button>
@@ -1321,6 +1329,7 @@ export default function App() {
             <div className="preview-card">
               <div>
                 <strong>Order preview</strong>
+                <span>Deliver to: {String(pendingPreview.delivery_address || 'Address unavailable')}</span>
                 <span>₹{String(pendingPreview.total)} · Nothing placed yet</span>
               </div>
               <button onClick={() => void sendMessage('confirm')}>Confirm</button>
@@ -1484,12 +1493,18 @@ export default function App() {
                 </div>
                 {error && <div className="cart-error">{error}</div>}
                 {pendingPreview ? (
+                  <>
+                  <div className="checkout-address">
+                    <span>Delivering to</span>
+                    <strong>{String(pendingPreview.delivery_address || 'Address unavailable')}</strong>
+                  </div>
                   <div className="checkout-actions">
                       <button className="preview-button" onClick={() => void previewOrder()} disabled={loading}>Refresh preview</button>
                     <button className="place-button" onClick={() => void placePendingOrder()} disabled={loading}>
                       Confirm & place order
                     </button>
                   </div>
+                  </>
                 ) : (
                     <>
                       {cart.total > 2000 && (

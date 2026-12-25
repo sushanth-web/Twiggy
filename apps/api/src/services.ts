@@ -1100,8 +1100,9 @@ export async function getPendingOrderPreview(userId: string): Promise<Record<str
     total: number;
     expires_at: string;
     cart_snapshot: string;
+    delivery_address: string;
   }>(`
-    SELECT id, total, expires_at, cart_snapshot
+    SELECT id, total, expires_at, cart_snapshot, delivery_address
     FROM confirmations
     WHERE user_id = ? AND consumed = FALSE AND expires_at > ?
     ORDER BY created_at DESC
@@ -1112,13 +1113,16 @@ export async function getPendingOrderPreview(userId: string): Promise<Record<str
   const cart = await getCart(userId);
   if (cart.items.length === 0 || cartSnapshot(cart) !== confirmation.cart_snapshot) return null;
 
-  const profile = await getProfile(userId);
+  const deliveryAddress = confirmation.delivery_address.trim();
+  if (!deliveryAddress) {
+    throw new ApiError(500, 'ORDER_ADDRESS_MISSING', 'The saved order preview has no delivery address. Create a fresh preview.');
+  }
   return {
     confirmation_id: confirmation.id,
     user_id: userId,
     restaurant_id: cart.restaurant_id,
     restaurant_name: cart.restaurant_name,
-    delivery_address: profile.address,
+    delivery_address: deliveryAddress,
     items: cart.items,
     subtotal: cart.subtotal,
     delivery_fee: cart.delivery_fee,
@@ -1154,6 +1158,10 @@ export async function previewOrder(
   }
 
   const profile = await getProfile(userId);
+  const deliveryAddress = addressOverride === undefined ? profile.address : addressOverride.trim();
+  if (!deliveryAddress) {
+    throw new ApiError(400, 'INVALID_DELIVERY_ADDRESS', 'Enter a delivery address before creating an order preview.');
+  }
   if (profile.default_budget && cart.total > profile.default_budget) {
     throw new ApiError(409, 'BUDGET_EXCEEDED', `The order total of ₹${cart.total} exceeds the ₹${profile.default_budget} budget.`);
   }
@@ -1170,16 +1178,16 @@ export async function previewOrder(
   const expiresAt = new Date(now.getTime() + 10 * 60 * 1000).toISOString();
   await db.run(`
     INSERT INTO confirmations
-      (id, user_id, cart_snapshot, total, expires_at, consumed, created_at)
-    VALUES (?, ?, ?, ?, ?, FALSE, ?)
-  `, confirmationId, userId, snapshot, cart.total, expiresAt, now.toISOString());
+      (id, user_id, cart_snapshot, delivery_address, total, expires_at, consumed, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, FALSE, ?)
+  `, confirmationId, userId, snapshot, deliveryAddress, cart.total, expiresAt, now.toISOString());
 
   return {
     confirmation_id: confirmationId,
     user_id: userId,
     restaurant_id: cart.restaurant_id,
     restaurant_name: cart.restaurant_name,
-    delivery_address: addressOverride?.trim() || profile.address,
+    delivery_address: deliveryAddress,
     items: cart.items,
     subtotal: cart.subtotal,
     delivery_fee: cart.delivery_fee,
@@ -1199,7 +1207,7 @@ export async function placeOrder(
   confirmHighValue = false
 ): Promise<Order> {
   const confirmation = await db.get<Record<string, unknown>>(`
-    SELECT id, user_id, cart_snapshot, total, expires_at, consumed
+    SELECT id, user_id, cart_snapshot, delivery_address, total, expires_at, consumed
     FROM confirmations
     WHERE id = ?
   `, confirmationId);
@@ -1214,6 +1222,12 @@ export async function placeOrder(
   }
   if (new Date(confirmation.expires_at as string).getTime() <= Date.now()) {
     throw new ApiError(410, 'CONFIRMATION_EXPIRED', 'This confirmation ID has expired. Create a fresh preview.');
+  }
+  const deliveryAddress = typeof confirmation.delivery_address === 'string'
+    ? confirmation.delivery_address.trim()
+    : '';
+  if (!deliveryAddress) {
+    throw new ApiError(409, 'ORDER_ADDRESS_MISSING', 'The saved order preview has no delivery address. Create a fresh preview.');
   }
 
   const cart = await getCart(userId);
@@ -1231,7 +1245,6 @@ export async function placeOrder(
     throw new ApiError(409, 'REQUIRES_CONFIRMATION', 'Explicit confirmation is required for this high-value order.');
   }
 
-  const profile = await getProfile(userId);
   const orderId = `ORD-${crypto.randomUUID()}`;
   const now = nowIso();
   await withTransaction(async (tx) => {
@@ -1247,7 +1260,7 @@ export async function placeOrder(
         (id, user_id, restaurant_id, restaurant_name, delivery_address, status, subtotal,
          delivery_fee, taxes, total, eta_minutes, confirmation_id, created_at, updated_at)
       VALUES (?, ?, ?, ?, ?, 'PLACED', ?, ?, ?, ?, ?, ?, ?, ?)
-    `, orderId, userId, cart.restaurant_id, cart.restaurant_name, profile.address, cart.subtotal,
+    `, orderId, userId, cart.restaurant_id, cart.restaurant_name, deliveryAddress, cart.subtotal,
     cart.delivery_fee, cart.taxes, cart.total, cart.eta_minutes, confirmationId, now, now);
 
     for (const item of cart.items) {
