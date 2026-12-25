@@ -1,6 +1,18 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 
-const API = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
+const configuredApi = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
+function isLoopbackHostname(hostname: string): boolean {
+  return hostname === 'localhost' || hostname === '[::1]' || hostname === '::1' || /^127(?:\.\d{1,3}){3}$/.test(hostname);
+}
+const configuredApiIsLoopback = (() => {
+  if (!configuredApi) return false;
+  try {
+    return isLoopbackHostname(new URL(configuredApi).hostname);
+  } catch {
+    return false;
+  }
+})();
+const API = configuredApiIsLoopback && !isLoopbackHostname(window.location.hostname) ? '' : configuredApi;
 const MCP_ENDPOINT = new URL(`${API}/mcp`, window.location.origin).toString();
 const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID || '';
 
